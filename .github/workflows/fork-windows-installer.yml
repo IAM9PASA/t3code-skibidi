@@ -6,6 +6,7 @@ on:
     branches: [build/windows-installer]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -52,19 +53,36 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: T3-Code-windows-x64
+          name: T3-sigma-beta-windows-x64
           path: release/*.exe
           if-no-files-found: error
 
-      - name: Install and start the app
+      # The first fork build, named T3 Code (Beta).
+      - name: Get the previous installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 53011642733 -R "$GITHUB_REPOSITORY" -n T3-Code-windows-x64 -D previous
+
+      - name: Install over the previous app and start it
         shell: pwsh
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
+          function Show-Links { Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter 'T3*.lnk' | ForEach-Object { "Shortcut: $($_.FullName)" } }
+          Start-Process (Get-ChildItem previous/*.exe | Select-Object -First 1).FullName -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\t3code" -Filter 'T3*.exe' | ForEach-Object { "Previous: $($_.Name)" }
+          Show-Links
           $setup = Get-ChildItem release/*.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'T3 Code*.exe' | Where-Object { $_.Name -notmatch 'Uninstall' } | Select-Object -First 1
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'T3 sigma (beta).exe' | Where-Object { $_.Name -notmatch 'Uninstall' } | Select-Object -First 1
           if (!$exe) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 2 | Select-Object FullName; throw 'The app was not installed.' }
           "Installed: $($exe.FullName) $($exe.VersionInfo.ProductVersion)"
+          $names = @(Get-ChildItem $exe.DirectoryName -Filter 'T3*.exe').Name
+          "Executables: $names"
+          Show-Links
+          if ($names.Count -ne 1) { throw 'The previous app is still installed.' }
+          $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'T3*' }).DisplayName
+          "Installed apps: $($entries -join ', ')"
+          if ($entries.Count -ne 1) { throw 'Expected one installed app.' }
           Start-Process $exe.FullName
           $deadline = (Get-Date).AddMinutes(2)
           $port = $null
@@ -78,3 +96,5 @@ jobs:
           "Server listens on $($port.LocalAddress):$($port.LocalPort)"
           $reply = Invoke-WebRequest "http://127.0.0.1:$($port.LocalPort)/" -UseBasicParsing
           "HTTP $($reply.StatusCode)"
+          Start-Sleep 5
+          "Window titles: $((Get-Process | Where-Object { $_.Path -eq $exe.FullName -and $_.MainWindowTitle }).MainWindowTitle -join ', ')"
