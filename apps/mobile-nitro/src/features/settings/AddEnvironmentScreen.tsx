@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { hasRelayRoute } from "@t3tools/client-runtime/connection";
+import { claimedEnvironmentPrompt, hasRelayRoute } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
@@ -26,7 +27,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { cameraPermission, QrScanner, requestCameraPermission } from "../../ui/QrScanner.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
+import { confirmAlert, dismissKeyboard, showAlert } from "../../ui/uikit.ts";
 import { FieldRow } from "./controls.tsx";
 import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
@@ -139,23 +140,33 @@ export function AddEnvironmentScreen() {
     }
   };
 
-  const submit = () => {
-    if (connectDisabled) return;
+  const submit = (expectedEnvironmentId: EnvironmentId | undefined = routeFor) => {
     dismissKeyboard();
     setConnecting(true);
     setError(null);
     const pairingUrl = buildPairingUrl(host, code);
     const paired =
-      routeFor === undefined
+      expectedEnvironmentId === undefined
         ? runAtomCommand(appAtomRegistry, connectPairingUrl, pairingUrl)
         : runAtomCommand(appAtomRegistry, connectExpectedPairingUrl, {
             pairingUrl,
-            expectedEnvironmentId: routeFor,
+            expectedEnvironmentId,
           });
     void paired.then((result) => {
       if (!mountedRef.current) return;
       setConnecting(false);
       if (result._tag !== "Success") {
+        const claim = claimedEnvironmentPrompt(Cause.squash(result.cause), mNow);
+        if (claim !== null) {
+          void confirmAlert({
+            title: claim.title,
+            message: claim.message,
+            confirmTitle: mNow(msg("Use address")),
+          }).then((confirmed) => {
+            if (confirmed && mountedRef.current) submit(claim.environmentId);
+          });
+          return;
+        }
         setError(firstError(result.cause));
         return;
       }
@@ -207,7 +218,9 @@ export function AddEnvironmentScreen() {
               systemImage: "checkmark",
             },
           ],
-          onSelect: submit,
+          onSelect: () => {
+            if (!connectDisabled) submit();
+          },
         }}
       />
       <ScrollPage

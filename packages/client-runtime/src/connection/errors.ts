@@ -2,7 +2,8 @@ import type { ClientConnectionMethod, EnvironmentId } from "@t3tools/contracts/b
 import type { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import type { RelayProtectedError } from "@t3tools/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
-import { msg } from "gt-i18n";
+import * as Schema from "effect/Schema";
+import { mSource, msg, type M } from "gt-i18n";
 import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
@@ -17,6 +18,27 @@ import {
   type ConnectionAttemptError,
   ConnectionTransientError,
 } from "./model.ts";
+
+const isConnectionBlockedError = Schema.is(ConnectionBlockedError);
+
+/**
+ * Asks whether a new address belongs to the environment it claims to be, or null for any other
+ * error. Any server can claim a saved environment's id, so pair again with this id as
+ * `expectedEnvironmentId` only after the user agrees. The one-time code is still unspent.
+ */
+export function claimedEnvironmentPrompt(error: unknown, resolve: M = mSource) {
+  if (!isConnectionBlockedError(error) || error.claimedEnvironment === undefined) {
+    return null;
+  }
+  const { environmentId, label, reportedLabel } = error.claimedEnvironment;
+  return {
+    environmentId,
+    title: resolve(msg`Use this address for ${{ host: label }}?`),
+    message: resolve(
+      msg`This address answers as ${{ name: reportedLabel }} and says it is ${{ host: label }}, which is already saved on this device. Continue only if the address is that machine's.`,
+    ),
+  };
+}
 
 export function profileMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({

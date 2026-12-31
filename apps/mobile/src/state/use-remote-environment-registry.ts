@@ -1,6 +1,7 @@
 import * as Dialog from "../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
+import { claimedEnvironmentPrompt } from "@t3tools/client-runtime/connection";
 import { Discovery } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
@@ -73,6 +74,21 @@ export async function pairEnvironment(
     return { ok: true, error: null };
   }
   const error = Cause.squash(result.cause);
+  const claim = claimedEnvironmentPrompt(error, m);
+  if (claim !== null) {
+    const confirmed = await new Promise<boolean>((resolve) => {
+      void Dialog.confirm({
+        title: claim.title,
+        message: claim.message,
+        confirmText: m(msg("Use address")),
+        onConfirm: () => resolve(true),
+        onCancel: () => resolve(false),
+      });
+    });
+    return confirmed
+      ? pairEnvironment(pairingUrl, claim.environmentId)
+      : { ok: false, error: null };
+  }
   const message = errorDisplayMessage(error, m) ?? m(msg("Failed to pair with the environment."));
   if (
     error !== null &&

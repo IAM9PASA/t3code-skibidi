@@ -703,6 +703,11 @@ export const make = Effect.gen(function* () {
         ...translatableDetail(
           msg`That address claims to be ${{ host: saved.target.label }}, which is already saved. Add it as a route from that environment's settings instead.`,
         ),
+        claimedEnvironment: {
+          environmentId,
+          label: saved.target.label,
+          reportedLabel: route.target.label,
+        },
       });
     }
   });

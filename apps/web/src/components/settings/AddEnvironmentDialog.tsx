@@ -4,12 +4,15 @@ import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-re
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopDiscoveredSshHost, DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
 import {
+  claimedEnvironmentPrompt,
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -39,6 +42,7 @@ import {
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { AnimatedHeight } from "../AnimatedHeight";
 import { environmentCatalog } from "~/connection/catalog";
 import {
@@ -170,16 +174,41 @@ export function AddEnvironmentDialog({
     }
     onOpenChange(nextOpen);
   };
+  /** Null when the user declined to use the address for the saved environment it claims to be. */
+  const connectConfirmingClaim = async <A, E>(
+    session: number,
+    connect: (expected: {
+      readonly expectedEnvironmentId?: EnvironmentId;
+    }) => Promise<AtomCommandResult<A, E>>,
+  ) => {
+    const expected = routeTarget ?? prefill;
+    const result = await connect(expected ? { expectedEnvironmentId: expected.environmentId } : {});
+    if (
+      result._tag !== "Failure" ||
+      isAtomCommandInterrupted(result) ||
+      session !== savedBackendSessionRef.current
+    ) {
+      return result;
+    }
+    const prompt = claimedEnvironmentPrompt(squashAtomCommandFailure(result), m);
+    if (prompt === null) return result;
+    const confirmed = await requestConfirmDialog(`${prompt.title}\n${prompt.message}`);
+    // Undefined means nothing could ask, so the error still has to show.
+    if (confirmed === undefined) return result;
+    if (!confirmed || session !== savedBackendSessionRef.current) return null;
+    return connect({ expectedEnvironmentId: prompt.environmentId });
+  };
   const connectSavedBackendSshTarget = async (target: DesktopSshEnvironmentTarget) => {
     const session = savedBackendSessionRef.current;
     setIsAddingSavedBackend(true);
     onErrorChange(null);
-    const expected = routeTarget ?? prefill;
-    const result = await connectSshEnvironment({
-      target,
-      label: "",
-      ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
-    });
+    const result = await connectConfirmingClaim(session, (expected) =>
+      connectSshEnvironment({ target, label: "", ...expected }),
+    );
+    if (result === null) {
+      setIsAddingSavedBackend(false);
+      return;
+    }
     if (result._tag === "Failure") {
       if (session === savedBackendSessionRef.current && !isAtomCommandInterrupted(result)) {
         onErrorChange(formatDesktopSshConnectionError(squashAtomCommandFailure(result), m));
@@ -253,11 +282,13 @@ export function AddEnvironmentDialog({
       return;
     }
 
-    const expected = routeTarget ?? prefill;
-    const result = await connectPairing({
-      ...remotePairingInput,
-      ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
-    });
+    const result = await connectConfirmingClaim(session, (expected) =>
+      connectPairing({ ...remotePairingInput, ...expected }),
+    );
+    if (result === null) {
+      setIsAddingSavedBackend(false);
+      return;
+    }
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);

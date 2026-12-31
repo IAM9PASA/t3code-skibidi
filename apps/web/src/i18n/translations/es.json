@@ -650,6 +650,8 @@
   "7ce5c72d71db3d27": "Error",
   "66185fb44d236449": "ID de traza",
   "1a0b465bc6ae14a6": [["host"], " no respondió en ninguna de las rutas guardadas."],
+  "0f7d0824c48d8315": ["¿Usar esta dirección para ", ["host"], "?"],
+  "d1c55db879235476": ["Esta dirección responde como ", ["name"], " y dice ser ", ["host"], ", que ya está guardado en este dispositivo. Continúa solo si la dirección es de ese equipo."],
   "f5ab5f07f6647836": ["El perfil de conexión ", ["connectionId"], " no está disponible."],
   "1b71a62f4551088c": ["La credencial de conexión ", ["connectionId"], " no está disponible."],
   "14c3786a3f156c23": ["Esta dirección ahora ejecuta otra instalación de T3 Code (", ["actual"], ", no ", ["expected"], "). Elimina esta conexión y vuelve a añadirla."],

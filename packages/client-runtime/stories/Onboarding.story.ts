@@ -126,6 +126,43 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
   );
 
   it.effect(
+    "pairs a renamed host at its new address over the saved environment once confirmed",
+    () => {
+      const saved = Story.Host.define("env-renamed", {
+        label: "DESKTOP-OLD",
+        httpBaseUrl: "http://192.168.1.40:3773",
+      });
+      const renamed = Story.Host.define("env-renamed-backing", {
+        label: "my pc",
+        httpBaseUrl: "http://192.168.1.77:3773",
+      });
+      return Story.make({ name: "pairing-renamed-host", hosts: [saved, renamed] })(
+        Story.Client.pair(saved, { pairingCode: "first-code" }),
+        Story.Client.awaitConnected(saved, { minGeneration: 1 }),
+        Auth.setIdentity(renamed, saved.environmentId),
+        Onboarding.expectPairBlocked(renamed, {
+          pairingCode: "new-code",
+          reason: "configuration",
+          expectZeroTokenExchanges: true,
+          claimedEnvironment: {
+            environmentId: saved.environmentId,
+            label: "DESKTOP-OLD",
+            reportedLabel: "my pc",
+          },
+        }),
+        Story.Client.pair(renamed, {
+          pairingCode: "new-code",
+          expectedEnvironmentId: saved.environmentId,
+        }),
+        Onboarding.expectStorage(saved, { routeCount: 2 }),
+        Onboarding.expectRoutes(saved, {
+          primary: { label: "my pc", httpBaseUrl: "http://192.168.1.77:3773/" },
+        }),
+      );
+    },
+  );
+
+  it.effect(
     "upgrades learned LAN route via pairDirectly and revokes pairing link on wrong-machine impersonation",
     () => {
       const relayHost = Story.Host.define("env-pair-relay", {

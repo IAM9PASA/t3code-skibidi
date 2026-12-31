@@ -140,6 +140,10 @@ export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlocked
     ...ConnectionFailureFields,
 
     serverUpdateRequired: Schema.optionalKey(Schema.Boolean),
+    /** The saved environment that a new address claims to be. `reportedLabel` is its name there. */
+    claimedEnvironment: Schema.optionalKey(
+      Schema.Struct({ ...ConnectionTargetBase, reportedLabel: Schema.String }),
+    ),
   },
 ) {
   override get message(): string {
