@@ -1,0 +1,73 @@
+# Builds an unsigned Windows x64 installer for this fork. Lives only on this branch.
+name: Fork Windows Installer
+
+on:
+  push:
+    branches: [build/windows-installer]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+ and install
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Test pairing address selection on Windows
+        run: cd apps/desktop && vp test run src/backend/DesktopServerExposure.test.ts
+
+      - name: Build installer
+        run: |
+          # The public T3 Connect identifiers that official builds use.
+          cp .env.example .env
+          # Without a repository the app has no update feed, so an update cannot replace this build.
+          unset GITHUB_REPOSITORY
+          rustup target add x86_64-pc-windows-msvc
+          vp run dist:desktop:win:x64
+          ls -la release
+          sha256sum release/*.exe
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: T3-Code-windows-x64
+          path: release/*.exe
+          if-no-files-found: error
+
+      - name: Install and start the app
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $setup = Get-ChildItem release/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'T3 Code*.exe' | Where-Object { $_.Name -notmatch 'Uninstall' } | Select-Object -First 1
+          if (!$exe) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 2 | Select-Object FullName; throw 'The app was not installed.' }
+          "Installed: $($exe.FullName) $($exe.VersionInfo.ProductVersion)"
+          Start-Process $exe.FullName
+          $deadline = (Get-Date).AddMinutes(2)
+          $port = $null
+          while (!$port -and (Get-Date) -lt $deadline) {
+            Start-Sleep 3
+            $ids = (Get-Process | Where-Object { $_.Path -like "$($exe.DirectoryName)*" }).Id
+            $port = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ids -contains $_.OwningProcess } | Select-Object -First 1
+          }
+          Get-ChildItem "$env:USERPROFILE\.t3" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName -Tail 15 }
+          if (!$port) { throw 'The bundled server did not start.' }
+          "Server listens on $($port.LocalAddress):$($port.LocalPort)"
+          $reply = Invoke-WebRequest "http://127.0.0.1:$($port.LocalPort)/" -UseBasicParsing
+          "HTTP $($reply.StatusCode)"
