@@ -114,7 +114,9 @@ import * as ThreadViewers from "./ThreadViewers.ts";
 const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
 // A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
 const NO_RESUME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
+const DEFAULT_MAX_IDLE_PIN_MS = 30 * 60 * 1000;
+// Delegated tasks can run for hours, and closing the waiting parent makes it think they stopped.
+const DELEGATED_TASK_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
 const RELEASE_SCOPE_CLOSE_TIMEOUT_MS = 30 * 1000;
 /** Past adapters' own 10 s stop fallbacks, so they settle first when the provider answers at all. */
 const PROVIDER_INTERRUPT_TIMEOUT_MS = 15 * 1000;
@@ -2280,6 +2282,18 @@ export const layerWithOptions = (
             : yield* hasListeningAgentServerFor(entry.attachedThreadIds, input.providerSessionId);
           const holdsSkillHooks =
             probedRuntime.holdsSkillHooks !== undefined && (yield* probedRuntime.holdsSkillHooks);
+          // agy resumed in a new process tells the agent that a restart stopped its subagents.
+          // Runtimes without their own idle time still close, so waiting parents free memory.
+          const waitsForDelegatedTask =
+            probedRuntime.idleTimeoutMs !== undefined &&
+            Option.isSome(
+              yield* Effect.findFirst(entry.attachedThreadIds, (threadId) =>
+                readDelegatedTaskWait(threadId).pipe(
+                  Effect.map(({ waiting }) => waiting),
+                  Effect.orElseSucceed(() => false),
+                ),
+              ),
+            );
           const hasPendingWork =
             hasPendingRuntimeWork ||
             hasListeningAgentServer ||
@@ -2295,23 +2309,16 @@ export const layerWithOptions = (
                 ),
               ),
             ) ||
-            // agy resumed in a new process tells the agent that a restart stopped its subagents.
-            // Runtimes without their own idle time still close, so waiting parents free memory.
-            (probedRuntime.idleTimeoutMs !== undefined &&
-              Option.isSome(
-                yield* Effect.findFirst(entry.attachedThreadIds, (threadId) =>
-                  readDelegatedTaskWait(threadId).pipe(
-                    Effect.map(({ waiting }) => waiting),
-                    Effect.orElseSucceed(() => false),
-                  ),
-                ),
-              ));
+            waitsForDelegatedTask;
           if (hasPendingWork) {
             const now = yield* Clock.currentTimeMillis;
             const pinnedSinceMs = entry.pinnedSinceMs ?? now;
             // Closing the process would kill work that ends with it, so only cap pins it would survive.
             const processBound = runtimeProcessBound || hasListeningAgentServer || holdsSkillHooks;
-            if (processBound || now - pinnedSinceMs < maxIdlePinMs) {
+            const pinLimitMs = waitsForDelegatedTask
+              ? Math.max(maxIdlePinMs, DELEGATED_TASK_MAX_IDLE_PIN_MS)
+              : maxIdlePinMs;
+            if (processBound || now - pinnedSinceMs < pinLimitMs) {
               const shouldContinuePin = yield* Ref.modify(sessions, (latest) => {
                 const latestEntry = latest.get(key);
                 if (
