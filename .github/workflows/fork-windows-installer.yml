@@ -38,7 +38,14 @@ jobs:
           # Without a repository the app has no update feed, so an update cannot replace this build.
           unset GITHUB_REPOSITORY
           rustup target add x86_64-pc-windows-msvc
-          vp run dist:desktop:win:x64
+          export T3CODE_DESKTOP_KEEP_STAGE=true
+          vp run dist:desktop:win:x64 || {
+            app=$(find "$(cygpath "$TEMP")" "$(cygpath "$RUNNER_TEMP")" -maxdepth 6 -type d -name win-unpacked -not -path '*/node_modules/*' | head -1)
+            echo "Packaged app: $app"
+            (cd "$app" && find . -type f | sed -E 's#/[^/]+$##' | sort | uniq -c | sort -rn | head -60)
+            (cd "$app" && find . -type f | head -400)
+            exit 1
+          }
           ls -la release
           sha256sum release/*.exe
 
