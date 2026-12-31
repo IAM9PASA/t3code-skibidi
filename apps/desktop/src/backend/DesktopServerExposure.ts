@@ -81,11 +81,24 @@ const isUsableLanIpv4Address = (address: string): boolean =>
   !isTailscaleIpv4Address(address);
 
 const HOST_ONLY_INTERFACE =
-  /^(bridge\d|utun|ipsec|ppp|tun|tap|wg|docker|br-[0-9a-f]{12}$|veth|virbr|vmnet|vboxnet|VirtualBox|VMware)/;
+  /^(bridge\d|utun|ipsec|ppp|tun|tap|wg|docker|br-[0-9a-f]{12}$|veth|virbr|vmnet|vboxnet|VirtualBox|VMware|Radmin VPN|Hamachi|ZeroTier|OpenVPN)|^Local Area Connection\* \d+$/;
+
+// Windows names VirtualBox and VMware host adapters like a NIC, such as `Ethernet 2`.
+const HOST_ADAPTER_MAC = /^(0a:00:27|00:50:56:c0:00):/i;
+
+// WireGuard-based VPNs name their adapter freely but give it a single-address network.
+const isSingleAddressNetwork = (
+  address: DesktopNetworkInterfaces.DesktopNetworkInterfaceInfo,
+): boolean => address.netmask === "255.255.255.255";
 
 // Hyper-V external switches also use vEthernet and can carry the host's LAN address.
-const isHostOnlyInterface = (name: string): boolean =>
+const isHostOnlyInterface = (
+  name: string,
+  address: DesktopNetworkInterfaces.DesktopNetworkInterfaceInfo,
+): boolean =>
   HOST_ONLY_INTERFACE.test(name) ||
+  HOST_ADAPTER_MAC.test(address.mac ?? "") ||
+  isSingleAddressNetwork(address) ||
   name === "vEthernet (Default Switch)" ||
   name === "vEthernet (WSL)" ||
   name === "vEthernet (WSL (Hyper-V firewall))";
@@ -113,12 +126,17 @@ const resolveLanAdvertisedHost = (
         (address) =>
           !address.internal && address.family === "IPv4" && isUsableLanIpv4Address(address.address),
       )
-      .map((address) => ({ name, address: address.address })),
+      .map((address) => ({
+        name,
+        address: address.address,
+        hostOnly: isHostOnlyInterface(name, address),
+      })),
   );
-  // An isolated `br-*` bridge can be listed before the NIC, so `br-*` is the last real choice.
+  // An isolated `br-*` bridge or Hyper-V NAT switch can be listed before the NIC, so they are the
+  // last real choice.
   const preferred =
-    lanAddresses.find(({ name }) => !isHostOnlyInterface(name) && !name.startsWith("br-")) ??
-    lanAddresses.find(({ name }) => !isHostOnlyInterface(name)) ??
+    lanAddresses.find(({ name, hostOnly }) => !hostOnly && !/^(br-|vEthernet)/.test(name)) ??
+    lanAddresses.find(({ hostOnly }) => !hostOnly) ??
     lanAddresses[0];
   return preferred?.address ?? null;
 };

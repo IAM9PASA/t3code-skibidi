@@ -280,6 +280,58 @@ describe("DesktopServerExposure", () => {
     ),
   );
 
+  it.effect.each<[string, string, DesktopNetworkInterfaces.DesktopNetworkInterfaceInfo]>([
+    ["Radmin VPN", "Radmin VPN", { address: "26.10.20.30", family: "IPv4", internal: false }],
+    ["Hamachi", "Hamachi", { address: "25.10.20.30", family: "IPv4", internal: false }],
+    [
+      "ZeroTier",
+      "ZeroTier One [8056c2e21c000001]",
+      { address: "10.147.17.5", family: "IPv4", internal: false },
+    ],
+    [
+      "a WireGuard tunnel",
+      "NordLynx",
+      { address: "10.5.0.2", netmask: "255.255.255.255", family: "IPv4", internal: false },
+    ],
+    [
+      "a VirtualBox host adapter",
+      "Ethernet 2",
+      { address: "192.168.56.1", mac: "0a:00:27:00:00:0b", family: "IPv4", internal: false },
+    ],
+    [
+      "a Hyper-V NAT switch",
+      "vEthernet (nat)",
+      { address: "172.20.0.1", family: "IPv4", internal: false },
+    ],
+    [
+      "a mobile hotspot",
+      "Local Area Connection* 10",
+      { address: "192.168.137.1", family: "IPv4", internal: false },
+    ],
+  ])("advertises the Windows NIC ahead of %s listed first", ([, name, address]) =>
+    withHarness(
+      {
+        [name]: [address],
+        Ethernet: [
+          {
+            address: "192.168.1.20",
+            netmask: "255.255.255.0",
+            mac: "d8:bb:c1:00:00:01",
+            family: "IPv4",
+            internal: false,
+          },
+        ],
+      },
+      Effect.gen(function* () {
+        const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+        yield* serverExposure.configureFromSettings({ port: 4173 });
+
+        const change = yield* serverExposure.setMode("network-accessible");
+        assert.equal(change.state.advertisedHost, "192.168.1.20");
+      }),
+    ),
+  );
+
   it.effect("advertises a br-* host bridge only when no other LAN address exists", () =>
     withHarness(
       {

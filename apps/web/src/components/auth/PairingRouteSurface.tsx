@@ -1,6 +1,7 @@
 import { Alert, AlertDescription } from "../ui/alert";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { claimedEnvironmentPrompt } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -173,6 +174,7 @@ export function HostedPairingRouteSurface() {
         : m(msg("This pairing link is missing its backend host or token.")),
   );
   const [canRetry, setCanRetry] = useState(false);
+  const [claim, setClaim] = useState<ReturnType<typeof claimedEnvironmentPrompt>>(null);
   // Nothing is sent to the link's host until the user confirms.
   // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
@@ -203,6 +205,7 @@ export function HostedPairingRouteSurface() {
     const result = await connectPairingEnvironment({
       host: request.host,
       pairingCode: request.token,
+      ...(claim ? { expectedEnvironmentId: claim.environmentId } : {}),
     });
     if (result._tag === "Success") {
       setStatus("paired");
@@ -215,6 +218,13 @@ export function HostedPairingRouteSurface() {
     }
 
     tokenSubmittedRef.current = false;
+    const nextClaim = claimedEnvironmentPrompt(squashAtomCommandFailure(result), m);
+    if (nextClaim) {
+      setClaim(nextClaim);
+      setStatus("confirm");
+      setMessage(nextClaim.message);
+      return;
+    }
     setStatus("error");
     setCanRetry(true);
     setMessage(
@@ -231,7 +241,7 @@ export function HostedPairingRouteSurface() {
             : status === "error"
               ? gt`Pairing failed`
               : status === "confirm"
-                ? gt`Add this backend?`
+                ? (claim?.title ?? gt`Add this backend?`)
                 : gt`Pairing backend`
         }
         description={message}

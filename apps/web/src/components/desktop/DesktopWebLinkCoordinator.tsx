@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
+import { claimedEnvironmentPrompt } from "@t3tools/client-runtime/connection";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -140,7 +141,17 @@ export function DesktopWebLinkCoordinator() {
     }
     const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
     if (!confirmed) return;
-    const result = await connectPairingEnvironment({ pairingUrl });
+    let result = await connectPairingEnvironment({ pairingUrl });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const claim = claimedEnvironmentPrompt(squashAtomCommandFailure(result), m);
+      if (claim !== null) {
+        if (!(await requestConfirmDialog(`${claim.title}\n${claim.message}`))) return;
+        result = await connectPairingEnvironment({
+          pairingUrl,
+          expectedEnvironmentId: claim.environmentId,
+        });
+      }
+    }
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) reportPairingFailure(squashAtomCommandFailure(result));
       return;
