@@ -1,3 +1,6 @@
+import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -33,4 +36,38 @@ it("sends a link's pairing token only after the user confirms the backend", asyn
       pairingCode: "one-time",
     }),
   );
+});
+
+it("asks before it pairs over the saved machine that the backend claims to be", async () => {
+  const saved = EnvironmentId.make("saved");
+  state.connect.mockReset();
+  state.connect.mockResolvedValue(AsyncResult.success(undefined));
+  state.connect.mockResolvedValueOnce(
+    AsyncResult.failure(
+      Cause.fail(
+        new ConnectionBlockedError({
+          reason: "configuration",
+          detail: "already saved",
+          claimedEnvironment: {
+            environmentId: saved,
+            label: "DESKTOP-OLD",
+            reportedLabel: "my pc",
+          },
+        }),
+      ),
+    ),
+  );
+  await using screen = await render(<HostedPairingRouteSurface />);
+
+  await screen.getByRole("button", { name: "Add backend" }).click();
+  await expect.element(screen.getByText("Use this address for DESKTOP-OLD?")).toBeVisible();
+  expect(state.connect).toHaveBeenCalledOnce();
+
+  await screen.getByRole("button", { name: "Add backend" }).click();
+  await expect.element(screen.getByText("Backend paired")).toBeVisible();
+  expect(state.connect).toHaveBeenLastCalledWith({
+    host: "backend.example.com",
+    pairingCode: "one-time",
+    expectedEnvironmentId: saved,
+  });
 });
