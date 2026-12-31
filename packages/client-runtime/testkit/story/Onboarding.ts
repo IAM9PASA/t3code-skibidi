@@ -75,6 +75,7 @@ export const Onboarding = {
       readonly reason: ConnectionBlockedError["reason"];
       readonly traceId?: string;
       readonly expectZeroTokenExchanges?: boolean;
+      readonly claimedEnvironment?: ConnectionBlockedError["claimedEnvironment"];
     },
   ): StoryStep {
     return expectStep(`pairing ${ref.environmentId} blocked (${options.reason})`, (state) =>
@@ -96,6 +97,9 @@ export const Onboarding = {
             _tag: "ConnectionBlockedError",
             reason: options.reason,
             ...(options.traceId === undefined ? {} : { traceId: options.traceId }),
+            ...(options.claimedEnvironment === undefined
+              ? {}
+              : { claimedEnvironment: options.claimedEnvironment }),
           });
         }
         if (options.expectZeroTokenExchanges === true) {
@@ -391,6 +395,8 @@ export const Onboarding = {
       readonly includes?: ReadonlyArray<ConnectionCatalogEntry["target"]["_tag"]>;
       readonly excludes?: ReadonlyArray<ConnectionCatalogEntry["target"]["_tag"]>;
       readonly serverUpdateRequiredCleared?: boolean;
+      /** The saved name and the address tried first. */
+      readonly primary?: { readonly label: string; readonly httpBaseUrl: string };
     },
   ): StoryStep {
     return expectStep(`verify onboarding routes for ${ref.environmentId}`, (state) =>
@@ -414,6 +420,12 @@ export const Onboarding = {
           ) {
             expect(paired.profile.value.learned).toBeUndefined();
           }
+        }
+        if (expected.primary !== undefined) {
+          expect(entry.target.label).toBe(expected.primary.label);
+          expect(Option.getOrNull(entry.profile)).toMatchObject({
+            httpBaseUrl: expected.primary.httpBaseUrl,
+          });
         }
         const tags = allRoutes(entry).map((r) => r.target._tag);
         for (const tag of expected.includes ?? []) expect(tags).toContain(tag);

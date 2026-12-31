@@ -47,6 +47,9 @@ vi.mock(import("~/state/server"), async (original) => ({
 
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
+import * as Cause from "effect/Cause";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 
 function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | null }) {
@@ -63,6 +66,7 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
         onOpenChange={setOpen}
         onErrorChange={setError}
       />
+      <ConfirmDialogHost />
     </AppAtomRegistryProvider>
   );
 }
@@ -105,6 +109,51 @@ describe("AddEnvironmentDialog", () => {
 
     await vi.waitFor(() => expect(mocks.connectPairing).toHaveBeenCalledOnce());
     expect(mocks.connectPairing.mock.calls[0]![0]).toMatchObject({ expectedEnvironmentId: vm });
+  });
+
+  it("pairs a new address over the saved machine it claims to be only after the user agrees", async () => {
+    using _bridge = setup();
+    const saved = EnvironmentId.make("saved");
+    const claimed = AsyncResult.failure<void, Error>(
+      Cause.fail(
+        new ConnectionBlockedError({
+          reason: "configuration",
+          detail: "already saved",
+          claimedEnvironment: {
+            environmentId: saved,
+            label: "DESKTOP-OLD",
+            reportedLabel: "my pc",
+          },
+        }),
+      ),
+    );
+    mocks.connectPairing.mockResolvedValueOnce(claimed).mockResolvedValueOnce(claimed);
+    await using _screen = await render(<Owner />);
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    await userEvent.fill(page.getByPlaceholder("backend.example.com"), "192.168.1.77:3773");
+    await userEvent.fill(page.getByPlaceholder("PAIRCODE"), "PAIRCODE");
+    const submit = page.getByRole("dialog").getByRole("button", { name: "Add environment" });
+    const question = page.getByRole("alertdialog", { name: "Use this address for DESKTOP-OLD?" });
+    // Without the app's stylesheet the dialog below covers the question, so a click cannot land.
+    const answer = async (name: string) => {
+      const button = question.getByRole("button", { name });
+      await expect.element(button).toBeInTheDocument();
+      button.element().focus();
+      await userEvent.keyboard("{Enter}");
+    };
+
+    await userEvent.click(submit);
+    await expect.element(question.getByText(/answers as my pc/)).toBeInTheDocument();
+    await answer("Cancel");
+    await expect.element(question).not.toBeInTheDocument();
+    expect(mocks.connectPairing).toHaveBeenCalledOnce();
+
+    await userEvent.click(submit);
+    await answer("Confirm");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.connectPairing).toHaveBeenCalledTimes(3);
+    expect(mocks.connectPairing.mock.calls[1]![0]).not.toHaveProperty("expectedEnvironmentId");
+    expect(mocks.connectPairing.mock.calls[2]![0]).toMatchObject({ expectedEnvironmentId: saved });
   });
 
   it("connects over SSH to a machine chosen elsewhere only if it answers as that machine", async () => {

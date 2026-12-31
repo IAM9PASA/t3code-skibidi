@@ -660,6 +660,8 @@
   "7ce5c72d71db3d27": "Erro",
   "66185fb44d236449": "ID de rastreamento",
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
+  "0f7d0824c48d8315": ["Usar este endereço para ", ["host"], "?"],
+  "d1c55db879235476": ["Este endereço responde como ", ["name"], " e afirma ser ", ["host"], ", que já está salvo neste dispositivo. Continue somente se o endereço for dessa máquina."],
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "14c3786a3f156c23": ["Este endereço agora executa outra instalação do T3 Code (", ["actual"], ", não ", ["expected"], "). Remova esta conexão e adicione-a novamente."],
