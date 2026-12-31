@@ -94,7 +94,12 @@ jobs:
           Get-ChildItem "$env:USERPROFILE\.t3" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName -Tail 15 }
           if (!$port) { throw 'The bundled server did not start.' }
           "Server listens on $($port.LocalAddress):$($port.LocalPort)"
-          $reply = Invoke-WebRequest "http://127.0.0.1:$($port.LocalPort)/" -UseBasicParsing
-          "HTTP $($reply.StatusCode)"
+          # The server answers with an error status until it has started.
+          do {
+            Start-Sleep 2
+            $reply = Invoke-WebRequest "http://127.0.0.1:$($port.LocalPort)/" -UseBasicParsing -SkipHttpErrorCheck
+            "HTTP $($reply.StatusCode)"
+          } while ($reply.StatusCode -ne 200 -and (Get-Date) -lt $deadline)
+          if ($reply.StatusCode -ne 200) { throw "The bundled server did not get ready: $($reply.Content)" }
           Start-Sleep 5
           "Window titles: $((Get-Process | Where-Object { $_.Path -eq $exe.FullName -and $_.MainWindowTitle }).MainWindowTitle -join ', ')"
