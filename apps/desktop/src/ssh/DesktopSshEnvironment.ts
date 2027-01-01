@@ -83,6 +83,9 @@ export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveLauncherId?: Effect.Effect<string | null>;
 }
 
+// Fork build 6 of 0.1.18 is 0.1.18006. Only the official release has server archives to download.
+const officialReleaseVersion = (version: string) => version.replace(/^(\d+\.\d+\.\d+)\d{3}$/, "$1");
+
 export const resolveDesktopSshCliRunner = (
   environment: DesktopEnvironment.DesktopEnvironment["Service"],
   env: NodeJS.ProcessEnv,
@@ -96,7 +99,7 @@ export const resolveDesktopSshCliRunner = (
   }
   const releaseBaseUrl = env[CLI_RELEASE_BASE_URL_ENV]?.trim() || undefined;
   return {
-    archiveVersion: environment.appVersion,
+    archiveVersion: officialReleaseVersion(environment.appVersion),
     ...(releaseBaseUrl === undefined ? {} : { releaseBaseUrl }),
   };
 };
